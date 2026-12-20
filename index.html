@@ -32,6 +32,14 @@ select,button{font:inherit;padding:3px 8px;border:1px solid var(--line);border-r
 button{cursor:pointer}
 button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .spacer{flex:1}
+#tabs{display:none;gap:4px;overflow-x:auto;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+#tabs button{flex:1 0 auto;padding:7px 11px;font-size:13px}
+#tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+#tabs button.today::after{content:" \2022"}
+body.mobile #tabs{display:flex}
+body.mobile .bar b{display:none}
+#grid.day{font-size:15px}
 #grid{flex:1;min-height:0;display:grid;border:1px solid var(--line);border-radius:8px;
   background:var(--card);font-size:clamp(10px,1.5vw,14px)}
 #grid>div{border:.5px solid var(--line);min-width:0;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
@@ -54,7 +62,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;background:var(--bg);
   color:var(--ink);font:inherit;padding:8px}
 @media print{
-  .bar{display:none!important} body{padding:0;background:#fff;color:#000}
+  .bar,#tabs{display:none!important} body{padding:0;background:#fff;color:#000}
   html,body{overflow:visible}
 }
 </style>
@@ -73,6 +81,8 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
   <button id="btnClear">مسح الكل</button>
   <input type="file" id="fileIn" accept=".json" hidden>
 </div>
+
+<div id="tabs"></div>
 
 <div id="grid"></div>
 
@@ -124,18 +134,42 @@ function setLines(){
   g.style.setProperty("--lines", Math.max(1, Math.floor((c.clientHeight - 4) / (fs * 1.25))));
 }
 
+const mq = window.matchMedia("(orientation: portrait) and (max-width: 700px)");
+let view = todayIndex();      // رقم اليوم (0-6) أو "week"
+let forcePrint = false;
+
+function renderTabs(mobile, today){
+  const t = document.getElementById("tabs");
+  if (!mobile){ t.innerHTML = ""; return; }
+  t.innerHTML = DAYS.map((d, i) => `<button data-v="${i}" class="${view === i ? "on" : ""}${i === today ? " today" : ""}">${d}</button>`).join("")
+    + `<button data-v="week" class="${view === "week" ? "on" : ""}">الأسبوع</button>`;
+  t.querySelectorAll("button").forEach(b => {
+    b.onclick = () => { view = b.dataset.v === "week" ? "week" : +b.dataset.v; render(); };
+  });
+  const on = t.querySelector(".on");
+  if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
 function render(){
   const g = document.getElementById("grid");
   const hours = awakeHours();
   const today = todayIndex();
-  g.style.gridTemplateColumns = "minmax(40px,.7fr) repeat(7,minmax(0,1fr))";
-  g.style.gridTemplateRows = "auto repeat(" + hours.length + ",minmax(0,1fr))";
-  let html = '<div class="h">الوقت</div>' + DAYS.map((d, i) => `<div class="h${i === today ? " today" : ""}">${d}</div>`).join("");
+  const mobile = mq.matches && !forcePrint;
+  const day = mobile && view !== "week";
+  document.body.classList.toggle("mobile", mobile);
+  renderTabs(mobile, today);
+  g.classList.toggle("day", day);
+
+  const cols = day ? [view] : [0,1,2,3,4,5,6];
+  g.style.gridTemplateColumns = day ? "56px minmax(0,1fr)" : "minmax(40px,.7fr) repeat(7,minmax(0,1fr))";
+  g.style.gridTemplateRows = (day ? "" : "auto ") + "repeat(" + hours.length + ",minmax(0,1fr))";
+
+  let html = day ? "" : '<div class="h">الوقت</div>' + DAYS.map((d, i) => `<div class="h${i === today ? " today" : ""}">${d}</div>`).join("");
   hours.forEach((h, hi) => {
     html += `<div class="t">${hourLabel(h)}</div>`;
-    DAYS.forEach((d, di) => {
+    cols.forEach(di => {
       const k = di + "-" + h;
-      html += `<div class="cell${di === today ? " today" : ""}${hi >= hours.length / 2 ? " low" : ""}"><div class="ce" contenteditable="plaintext-only" role="textbox" data-k="${k}" aria-label="${d} ${hourLabel(h)}"></div></div>`;
+      html += `<div class="cell${di === today ? " today" : ""}${hi >= hours.length / 2 ? " low" : ""}"><div class="ce" contenteditable="plaintext-only" role="textbox" data-k="${k}" aria-label="${DAYS[di]} ${hourLabel(h)}"></div></div>`;
     });
   });
   g.innerHTML = html;
@@ -168,6 +202,26 @@ function render(){
   });
   setLines();
 }
+
+// سحب الشاشة يمين/شمال للتنقل بين الأيام (في الوضع الرأسي)
+(function(){
+  const g = document.getElementById("grid");
+  let sx = null;
+  g.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
+  g.addEventListener("touchend", e => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (!document.body.classList.contains("mobile") || view === "week") return;
+    if (document.activeElement && document.activeElement.classList.contains("ce")) return;
+    if (Math.abs(dx) < 70) return;
+    view = dx < 0 ? Math.min(6, view + 1) : Math.max(0, view - 1);
+    render();
+  }, { passive: true });
+})();
+
+mq.addEventListener("change", render);
+window.addEventListener("beforeprint", () => { forcePrint = true; render(); });
+window.addEventListener("afterprint", () => { forcePrint = false; render(); });
 
 const notesEl = document.getElementById("notes");
 notesEl.oninput = () => { state.notes = notesEl.value; save(); };
