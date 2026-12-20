@@ -1,0 +1,17 @@
+{
+  "name": "جدولي الأسبوعي",
+  "short_name": "جدولي",
+  "description": "جدول أسبوعي بيشيل ساعات النوم وبتكتب فيه خططك لكل ساعة",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#f3f6f4",
+  "theme_color": "#2f8f6b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

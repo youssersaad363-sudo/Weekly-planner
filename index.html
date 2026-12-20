@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>جدولي الأسبوعي</title>
+<meta name="theme-color" content="#2f8f6b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="جدولي">
+<style>
+:root{
+  --bg:#f3f6f4; --card:#ffffff; --ink:#1d2b26; --muted:#6b7c75;
+  --line:#cfdad5; --accent:#2f8f6b; --head:#d8ebe4; --focus:#1f6fb2;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#141b18; --card:#1c2622; --ink:#e6efeb; --muted:#93a59d;
+    --line:#2f3d37; --accent:#4cc38f; --head:#23362f; --focus:#6bb6ff; }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:Tahoma,'Segoe UI',Arial,sans-serif;
+  display:flex;flex-direction:column;padding:6px;gap:6px;height:100dvh}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--card);
+  border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:clamp(11px,1.6vw,14px)}
+.bar b{font-size:1.15em;margin-inline-end:6px}
+.bar label{color:var(--muted);display:flex;gap:4px;align-items:center}
+select,button{font:inherit;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.spacer{flex:1}
+#grid{flex:1;min-height:0;display:grid;border:1px solid var(--line);border-radius:8px;
+  background:var(--card);font-size:clamp(10px,1.5vw,14px)}
+#grid>div{border:.5px solid var(--line);min-width:0;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
+.h{background:var(--head);font-weight:700;text-align:center;padding:4px 0}
+.h.today{background:var(--accent);color:#fff}
+.t{background:var(--head);color:var(--muted);font-size:.85em;text-align:center}
+.cell{cursor:text}
+.cell.today{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.cell.filled{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.ce{width:100%;padding:2px 4px;min-height:1.3em;text-align:center;line-height:1.25;
+  overflow:hidden;overflow-wrap:anywhere;outline:none;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,2);line-clamp:var(--lines,2)}
+.cell:focus-within{z-index:20}
+.cell:focus-within .ce{position:absolute;top:0;left:0;right:0;min-height:100%;
+  display:flex;align-items:center;justify-content:center;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible;
+  background:var(--card);box-shadow:0 3px 14px rgba(0,0,0,.28);border:2px solid var(--accent);border-radius:4px}
+.cell.low:focus-within .ce{top:auto;bottom:0}
+dialog{width:min(92vw,520px);border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;background:var(--bg);
+  color:var(--ink);font:inherit;padding:8px}
+@media print{
+  .bar{display:none!important} body{padding:0;background:#fff;color:#000}
+  html,body{overflow:visible}
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <b>جدولي الأسبوعي</b>
+  <label>نوم <select id="sleepStart"></select></label>
+  <label>صحيان <select id="sleepEnd"></select></label>
+  <span class="spacer"></span>
+  <button id="btnNotes">ملاحظات</button>
+  <button id="btnExport">حفظ نسخة</button>
+  <button id="btnImport">فتح ملف</button>
+  <button id="btnPrint">طباعة</button>
+  <button id="btnClear">مسح الكل</button>
+  <input type="file" id="fileIn" accept=".json" hidden>
+</div>
+
+<div id="grid"></div>
+
+<dialog id="notesDlg">
+  <strong>ملاحظات الأسبوع</strong>
+  <textarea id="notes" placeholder="أي حاجة عايز تفتكرها الأسبوع ده"></textarea>
+  <div style="margin-top:8px"><button id="closeNotes">تم</button></div>
+</dialog>
+
+<script>
+const DAYS = ["السبت","الأحد","الاثنين","الثلاثاء","الأربع","الخميس","الجمعة"];
+const KEY = "weekly-planner-v1";
+const fresh = () => ({ sleepStart: 1, sleepEnd: 7, cells: {}, notes: "" });
+let state = fresh();
+
+function load(){ try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) state = Object.assign(fresh(), s); } catch(e){} }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
+function hasData(){ return Object.keys(state.cells).length > 0 || !!state.notes; }
+function todayIndex(){ return (new Date().getDay() + 1) % 7; } // السبت = 0
+
+function hourLabel(h){ return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " ص" : " م"); }
+
+function awakeHours(){
+  const out = []; let h = state.sleepEnd;
+  for (let i = 0; i < 24; i++){
+    if (h === state.sleepStart && state.sleepStart !== state.sleepEnd) break;
+    out.push(h); h = (h + 1) % 24;
+  }
+  return out;
+}
+
+function fillSelects(){
+  for (const id of ["sleepStart","sleepEnd"]){
+    const el = document.getElementById(id);
+    el.innerHTML = "";
+    for (let h = 0; h < 24; h++){
+      const o = document.createElement("option"); o.value = h; o.textContent = hourLabel(h); el.appendChild(o);
+    }
+    el.value = state[id];
+    el.onchange = () => { state[id] = +el.value; save(); render(); };
+  }
+}
+
+function setLines(){
+  const g = document.getElementById("grid");
+  const c = g.querySelector(".cell");
+  if (!c) return;
+  const fs = parseFloat(getComputedStyle(c).fontSize) || 12;
+  g.style.setProperty("--lines", Math.max(1, Math.floor((c.clientHeight - 4) / (fs * 1.25))));
+}
+
+function render(){
+  const g = document.getElementById("grid");
+  const hours = awakeHours();
+  const today = todayIndex();
+  g.style.gridTemplateColumns = "minmax(40px,.7fr) repeat(7,minmax(0,1fr))";
+  g.style.gridTemplateRows = "auto repeat(" + hours.length + ",minmax(0,1fr))";
+  let html = '<div class="h">الوقت</div>' + DAYS.map((d, i) => `<div class="h${i === today ? " today" : ""}">${d}</div>`).join("");
+  hours.forEach((h, hi) => {
+    html += `<div class="t">${hourLabel(h)}</div>`;
+    DAYS.forEach((d, di) => {
+      const k = di + "-" + h;
+      html += `<div class="cell${di === today ? " today" : ""}${hi >= hours.length / 2 ? " low" : ""}"><div class="ce" contenteditable="plaintext-only" role="textbox" data-k="${k}" aria-label="${d} ${hourLabel(h)}"></div></div>`;
+    });
+  });
+  g.innerHTML = html;
+
+  g.querySelectorAll(".ce").forEach(ce => {
+    const v = state.cells[ce.dataset.k] || "";
+    ce.textContent = v;
+    ce.parentElement.classList.toggle("filled", !!v);
+    ce.oninput = () => {
+      const val = ce.textContent.replace(/\n/g, " ");
+      if (val.trim()) state.cells[ce.dataset.k] = val; else delete state.cells[ce.dataset.k];
+      ce.parentElement.classList.toggle("filled", !!val.trim());
+      save();
+    };
+    ce.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); ce.blur(); } };
+    ce.onpaste = e => {
+      e.preventDefault();
+      const txt = (e.clipboardData.getData("text/plain") || "").replace(/\s+/g, " ");
+      document.execCommand("insertText", false, txt);
+    };
+  });
+  g.querySelectorAll(".cell").forEach(cell => {
+    cell.onclick = e => {
+      if (e.target !== cell) return;
+      const ce = cell.firstElementChild;
+      ce.focus();
+      const r = document.createRange(); r.selectNodeContents(ce); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    };
+  });
+  setLines();
+}
+
+const notesEl = document.getElementById("notes");
+notesEl.oninput = () => { state.notes = notesEl.value; save(); };
+document.getElementById("btnNotes").onclick = () => document.getElementById("notesDlg").showModal();
+document.getElementById("closeNotes").onclick = () => document.getElementById("notesDlg").close();
+document.getElementById("btnPrint").onclick = () => window.print();
+
+document.getElementById("btnClear").onclick = () => {
+  if (!confirm("هتمسح الجدول كله والملاحظات.\nلو عايز تحتفظ بنسخة، اضغط إلغاء واعمل «حفظ نسخة» الأول.\n\nتكمّل المسح؟")) return;
+  const s = { sleepStart: state.sleepStart, sleepEnd: state.sleepEnd };
+  state = Object.assign(fresh(), s); notesEl.value = ""; save(); render();
+};
+
+document.getElementById("btnExport").onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "my-schedule.json"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+document.getElementById("btnImport").onclick = () => {
+  if (hasData() && !confirm("فتح الملف هيستبدل جدولك الحالي.\nلو مش عامل نسخة منه، اضغط إلغاء واعمل «حفظ نسخة» الأول.\n\nتكمّل؟")) return;
+  document.getElementById("fileIn").click();
+};
+document.getElementById("fileIn").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const s = JSON.parse(r.result);
+      if (!s || typeof s !== "object" || typeof s.cells !== "object") throw new Error("bad");
+      state = Object.assign(fresh(), s); save(); fillSelects(); render(); notesEl.value = state.notes || "";
+    } catch(err){ alert("الملف ده مش جدول صالح."); }
+  };
+  r.readAsText(f); e.target.value = "";
+};
+
+window.addEventListener("resize", setLines);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !document.activeElement.classList.contains("ce")) render();
+});
+
+load(); fillSelects(); render(); notesEl.value = state.notes || "";
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
