@@ -32,6 +32,10 @@ select,button{font:inherit;padding:3px 8px;border:1px solid var(--line);border-r
 button{cursor:pointer}
 button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .spacer{flex:1}
+#btnNotes{font-size:1.25em;padding:7px 20px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);
+  padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:50}
+#toast.on{opacity:1}
 #tabs{display:none;gap:4px;overflow-x:auto;scrollbar-width:none}
 #tabs::-webkit-scrollbar{display:none}
 #tabs button{flex:1 0 auto;padding:7px 11px;font-size:13px}
@@ -62,7 +66,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;background:var(--bg);
   color:var(--ink);font:inherit;padding:8px}
 @media print{
-  .bar,#tabs{display:none!important} body{padding:0;background:#fff;color:#000}
+  .bar,#tabs,#toast{display:none!important} body{padding:0;background:#fff;color:#000}
   html,body{overflow:visible}
 }
 </style>
@@ -75,16 +79,16 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
   <label>صحيان <select id="sleepEnd"></select></label>
   <span class="spacer"></span>
   <button id="btnNotes">ملاحظات</button>
-  <button id="btnExport">حفظ نسخة</button>
-  <button id="btnImport">فتح ملف</button>
+  <button id="btnImage">حفظ صورة</button>
   <button id="btnPrint">طباعة</button>
   <button id="btnClear">مسح الكل</button>
-  <input type="file" id="fileIn" accept=".json" hidden>
 </div>
 
 <div id="tabs"></div>
 
 <div id="grid"></div>
+
+<div id="toast" role="status"></div>
 
 <dialog id="notesDlg">
   <strong>ملاحظات الأسبوع</strong>
@@ -100,7 +104,6 @@ let state = fresh();
 
 function load(){ try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) state = Object.assign(fresh(), s); } catch(e){} }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
-function hasData(){ return Object.keys(state.cells).length > 0 || !!state.notes; }
 function todayIndex(){ return (new Date().getDay() + 1) % 7; } // السبت = 0
 
 function hourLabel(h){ return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " ص" : " م"); }
@@ -230,33 +233,138 @@ document.getElementById("closeNotes").onclick = () => document.getElementById("n
 document.getElementById("btnPrint").onclick = () => window.print();
 
 document.getElementById("btnClear").onclick = () => {
-  if (!confirm("هتمسح الجدول كله والملاحظات.\nلو عايز تحتفظ بنسخة، اضغط إلغاء واعمل «حفظ نسخة» الأول.\n\nتكمّل المسح؟")) return;
+  if (!confirm("هتمسح الجدول كله والملاحظات.\nلو عايز تحتفظ بيه، اضغط إلغاء واعمل «حفظ صورة» الأول.\n\nتكمّل المسح؟")) return;
   const s = { sleepStart: state.sleepStart, sleepEnd: state.sleepEnd };
   state = Object.assign(fresh(), s); notesEl.value = ""; save(); render();
 };
 
-document.getElementById("btnExport").onclick = () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "my-schedule.json"; a.click();
-  URL.revokeObjectURL(a.href);
-};
+// ---------- حفظ صورة للجدول ----------
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3200);
+}
 
-document.getElementById("btnImport").onclick = () => {
-  if (hasData() && !confirm("فتح الملف هيستبدل جدولك الحالي.\nلو مش عامل نسخة منه، اضغط إلغاء واعمل «حفظ نسخة» الأول.\n\nتكمّل؟")) return;
-  document.getElementById("fileIn").click();
-};
-document.getElementById("fileIn").onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => {
-    try {
-      const s = JSON.parse(r.result);
-      if (!s || typeof s !== "object" || typeof s.cells !== "object") throw new Error("bad");
-      state = Object.assign(fresh(), s); save(); fillSelects(); render(); notesEl.value = state.notes || "";
-    } catch(err){ alert("الملف ده مش جدول صالح."); }
-  };
-  r.readAsText(f); e.target.value = "";
-};
+function wrapText(ctx, text, maxW){
+  const words = text.split(/\s+/).filter(Boolean), lines = [];
+  let cur = "";
+  for (const w of words){
+    const test = cur ? cur + " " + w : w;
+    if (!cur || ctx.measureText(test).width <= maxW) cur = test; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  const out = [];
+  for (const l of lines){
+    if (ctx.measureText(l).width <= maxW){ out.push(l); continue; }
+    let part = "";
+    for (const ch of l){
+      if (part && ctx.measureText(part + ch).width > maxW){ out.push(part); part = ch; } else part += ch;
+    }
+    if (part) out.push(part);
+  }
+  return out;
+}
+
+function buildImage(){
+  const FONT = "Tahoma, 'Segoe UI', Arial, sans-serif";
+  const hours = awakeHours();
+  const M = 24, timeW = 110, colW = 200, hdrH = 60, titleH = 84, lh = 30, pad = 12, minRow = 64, S = 2;
+  const W = M * 2 + timeW + 7 * colW;
+
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = "22px " + FONT; probe.direction = "rtl";
+
+  const rows = hours.map(h => {
+    const cells = DAYS.map((d, di) => wrapText(probe, (state.cells[di + "-" + h] || "").trim(), colW - 20));
+    const n = Math.max(1, ...cells.map(c => c.length));
+    return { h, cells, rowH: Math.max(minRow, n * lh + pad * 2) };
+  });
+  const notesLines = state.notes.trim() ? wrapText(probe, state.notes.replace(/\s+/g, " ").trim(), W - M * 2 - 32) : [];
+  const notesH = notesLines.length ? 56 + notesLines.length * lh + 20 : 0;
+  const H = M + titleH + hdrH + rows.reduce((a, r) => a + r.rowH, 0) + (notesH ? 24 + notesH : 0) + M;
+
+  const c = document.createElement("canvas");
+  c.width = W * S; c.height = H * S;
+  const ctx = c.getContext("2d");
+  ctx.scale(S, S);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+  ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+
+  const R = W - M;                                   // حافة اليمين (عمود الوقت)
+  const colX = di => R - timeW - (di + 1) * colW;    // السبت عند اليمين
+  const LINE = "#cfdad5", HEAD = "#d8ebe4", INK = "#1d2b26";
+
+  ctx.fillStyle = INK; ctx.font = "bold 36px " + FONT;
+  ctx.fillText("جدولي الأسبوعي", W / 2, M + titleH / 2);
+
+  let y = M + titleH;
+  ctx.fillStyle = HEAD; ctx.fillRect(M, y, W - M * 2, hdrH);
+  ctx.fillStyle = INK; ctx.font = "bold 24px " + FONT;
+  ctx.fillText("الوقت", R - timeW / 2, y + hdrH / 2);
+  DAYS.forEach((d, di) => ctx.fillText(d, colX(di) + colW / 2, y + hdrH / 2));
+  y += hdrH;
+
+  rows.forEach(r => {
+    ctx.fillStyle = HEAD; ctx.fillRect(R - timeW, y, timeW, r.rowH);
+    ctx.fillStyle = "#4b5d56"; ctx.font = "20px " + FONT;
+    ctx.fillText(hourLabel(r.h), R - timeW / 2, y + r.rowH / 2);
+    ctx.font = "22px " + FONT;
+    r.cells.forEach((lines, di) => {
+      if (!lines.length) return;
+      ctx.fillStyle = "#e3f2ec"; ctx.fillRect(colX(di), y, colW, r.rowH);
+      ctx.fillStyle = INK;
+      const top = y + (r.rowH - lines.length * lh) / 2 + lh / 2;
+      lines.forEach((ln, i) => ctx.fillText(ln, colX(di) + colW / 2, top + i * lh));
+    });
+    y += r.rowH;
+  });
+
+  // خطوط الجدول
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1;
+  const top0 = M + titleH, bottom = y;
+  ctx.strokeRect(M + .5, top0 + .5, W - M * 2 - 1, bottom - top0 - 1);
+  for (let i = 0; i <= 7; i++){
+    const x = R - timeW - i * colW;
+    ctx.beginPath(); ctx.moveTo(x + .5, top0); ctx.lineTo(x + .5, bottom); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(R - timeW + .5, top0); ctx.lineTo(R - timeW + .5, bottom); ctx.stroke();
+  let yy = top0 + hdrH;
+  ctx.beginPath(); ctx.moveTo(M, yy + .5); ctx.lineTo(W - M, yy + .5); ctx.stroke();
+  rows.forEach(r => { yy += r.rowH; ctx.beginPath(); ctx.moveTo(M, yy + .5); ctx.lineTo(W - M, yy + .5); ctx.stroke(); });
+
+  if (notesLines.length){
+    let ny = bottom + 24;
+    ctx.strokeRect(M + .5, ny + .5, W - M * 2 - 1, notesH - 1);
+    ctx.fillStyle = INK; ctx.textAlign = "right"; ctx.font = "bold 24px " + FONT;
+    ctx.fillText("ملاحظات", W - M - 16, ny + 28);
+    ctx.font = "22px " + FONT;
+    notesLines.forEach((ln, i) => ctx.fillText(ln, W - M - 16, ny + 56 + lh / 2 + i * lh));
+  }
+  return c;
+}
+
+async function saveImage(){
+  try {
+    const blob = await new Promise(res => buildImage().toBlob(res, "image/png"));
+    if (!blob) throw new Error("no blob");
+    const name = "my-schedule-" + new Date().toISOString().slice(0, 10) + ".png";
+    const file = new File([blob], name, { type: "image/png" });
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios && navigator.canShare && navigator.canShare({ files: [file] })){
+      try { await navigator.share({ files: [file] }); } catch(e){}   // من القايمة اختار «حفظ الصورة»
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("اتحفظت الصورة ✓ هتلاقيها في المعرض أو التنزيلات");
+  } catch(e){
+    toast("معرفتش أعمل الصورة، جرّب تاني");
+  }
+}
+document.getElementById("btnImage").onclick = saveImage;
 
 window.addEventListener("resize", setLines);
 document.addEventListener("visibilitychange", () => {
