@@ -38,14 +38,16 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visib
 .bar button{height:34px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
 #btnNotes{font-size:1.15em;font-weight:700;padding:0 24px}
 @media (max-height:500px){ .bar b{display:none} .bar button{padding:0 10px} #btnNotes{padding:0 16px} }
-body.mobile .bar{display:grid;gap:8px;padding:8px;font-size:14px}
-body.mobile .sleep{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+body.mobile .bar{display:grid;gap:6px;padding:6px;font-size:13px}
+body.mobile .sleep{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 body.mobile .sleep label{display:flex;gap:6px;align-items:center}
 body.mobile .sleep select{flex:1;min-width:0}
-body.mobile .btns{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:0}
-body.mobile #btnNotes,body.mobile #btnStep{grid-column:span 3}
-body.mobile #btnImage,body.mobile #btnPrint,body.mobile #btnClear{grid-column:span 2}
-body.mobile .bar select,body.mobile .bar button{height:42px;padding:0 4px}
+body.mobile .btns{display:grid;grid-template-columns:1.4fr 1.65fr 1.2fr .9fr 1fr;gap:4px;margin:0}
+body.mobile .bar button{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+body.mobile #btnNotes{font-size:12.5px;padding:0 3px}
+@media (max-width:380px){ body.mobile .bar button{font-size:11px} body.mobile #btnNotes{font-size:11.5px} }
+@media (max-width:340px){ body.mobile .bar button,body.mobile #btnNotes{font-size:10px} }
+body.mobile .bar select,body.mobile .bar button{height:36px;padding:0 3px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);
   padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:50}
 #toast.on{opacity:1}
@@ -61,7 +63,7 @@ body.mobile .bar select,body.mobile .bar button{height:42px;padding:0 4px}
 #grid>.h{position:sticky;top:0;z-index:6}
 #tabs{display:none;gap:4px;overflow-x:auto;scrollbar-width:none}
 #tabs::-webkit-scrollbar{display:none}
-#tabs button{flex:1 0 auto;padding:7px 11px;font-size:13px}
+#tabs button{flex:1 0 auto;padding:6px 11px;font-size:13px}
 #tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
 #tabs button.today::after{content:" \2022"}
 body.mobile #tabs{display:flex}
@@ -178,7 +180,7 @@ function slotsFor(step){
 function awakeSlots(){ return slotsFor(state.step); }
 
 function stepName(n){
-  return n === 15 ? "ربع ساعة" : n === 30 ? "نص ساعة" : n === 60 ? "ساعة" : n === 120 ? "ساعتين" : n + " دقيقة";
+  return n === 15 ? "ربع ساعة" : n === 30 ? "نص ساعة" : n === 60 ? "ساعة" : n === 120 ? "ساعتين" : n + " د";
 }
 
 function fillSelects(){
