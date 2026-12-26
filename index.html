@@ -37,15 +37,28 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visib
 .bar select{height:34px;padding:0 6px}
 .bar button{height:34px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
 #btnNotes{font-size:1.15em;font-weight:700;padding:0 24px}
+@media (max-height:500px){ .bar b{display:none} .bar button{padding:0 10px} #btnNotes{padding:0 16px} }
 body.mobile .bar{display:grid;gap:8px;padding:8px;font-size:14px}
 body.mobile .sleep{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 body.mobile .sleep label{display:flex;gap:6px;align-items:center}
 body.mobile .sleep select{flex:1;min-width:0}
-body.mobile .btns{display:grid;grid-template-columns:1.5fr 1.2fr 1fr 1fr;gap:6px;margin:0}
+body.mobile .btns{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:0}
+body.mobile #btnNotes,body.mobile #btnStep{grid-column:span 3}
+body.mobile #btnImage,body.mobile #btnPrint,body.mobile #btnClear{grid-column:span 2}
 body.mobile .bar select,body.mobile .bar button{height:42px;padding:0 4px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);
   padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:50}
 #toast.on{opacity:1}
+#stepDlg .sub{color:var(--muted);font-size:.9em;margin:6px 0 10px}
+#stepDlg .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#stepDlg .opts button{height:44px;font-size:1em}
+#stepDlg .opts button.on,#stepDlg .opts button:disabled{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+#stepDlg .custom{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+#stepDlg .custom input{width:78px;height:40px;font:inherit;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+#stepDlg .custom button,#closeStep{height:40px;padding:0 16px}
+#grid::-webkit-scrollbar{width:6px}
+#grid::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+#grid>.h{position:sticky;top:0;z-index:6}
 #tabs{display:none;gap:4px;overflow-x:auto;scrollbar-width:none}
 #tabs::-webkit-scrollbar{display:none}
 #tabs button{flex:1 0 auto;padding:7px 11px;font-size:13px}
@@ -91,6 +104,7 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
   </div>
   <div class="btns">
     <button id="btnNotes">ملاحظات</button>
+    <button id="btnStep">التقسيم</button>
     <button id="btnImage">حفظ صورة</button>
     <button id="btnPrint">طباعة</button>
     <button id="btnClear">مسح الكل</button>
@@ -103,6 +117,18 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
 
 <div id="toast" role="status"></div>
 
+<dialog id="stepDlg">
+  <strong>مقياس التقسيم</strong>
+  <p class="sub">كل خانة في الجدول هتمثّل المدة اللي تختارها.</p>
+  <div class="opts" id="stepOpts"></div>
+  <div class="custom">
+    <label>براحتك: <input type="number" id="stepCustom" min="10" max="240" step="5" inputmode="numeric"> دقيقة</label>
+    <button id="stepApply">تطبيق</button>
+  </div>
+  <p class="sub" id="stepErr" style="color:#c0392b;min-height:1.2em"></p>
+  <button id="closeStep">إغلاق</button>
+</dialog>
+
 <dialog id="notesDlg">
   <strong>ملاحظات الأسبوع</strong>
   <textarea id="notes" placeholder="أي حاجة عايز تفتكرها الأسبوع ده"></textarea>
@@ -112,22 +138,47 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
 <script>
 const DAYS = ["السبت","الأحد","الاثنين","الثلاثاء","الأربع","الخميس","الجمعة"];
 const KEY = "weekly-planner-v1";
-const fresh = () => ({ sleepStart: 1, sleepEnd: 7, cells: {}, notes: "" });
+const fresh = () => ({ v: 2, step: 60, sleepStart: 1, sleepEnd: 7, cells: {}, notes: "" });
 let state = fresh();
 
-function load(){ try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) state = Object.assign(fresh(), s); } catch(e){} }
+function load(){
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s) state = Object.assign(fresh(), s);
+    if (s && !s.v){                     // نسخة قديمة: المفاتيح كانت بالساعة، دلوقتي بالدقيقة
+      const c = {};
+      for (const k in state.cells){
+        const [d, h] = k.split("-");
+        c[d + "-" + (+h * 60)] = state.cells[k];
+      }
+      state.cells = c; state.v = 2;
+    }
+    if (!(state.step >= 10 && state.step <= 240)) state.step = 60;
+  } catch(e){}
+}
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
 function todayIndex(){ return (new Date().getDay() + 1) % 7; } // السبت = 0
 
 function hourLabel(h){ return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " ص" : " م"); }
 
-function awakeHours(){
-  const out = []; let h = state.sleepEnd;
-  for (let i = 0; i < 24; i++){
-    if (h === state.sleepStart && state.sleepStart !== state.sleepEnd) break;
-    out.push(h); h = (h + 1) % 24;
-  }
+function slotLabel(m){
+  if (state.step % 60 === 0) return hourLabel(Math.floor(m / 60));
+  const h = Math.floor(m / 60), mm = m % 60;
+  return (h % 12 === 0 ? 12 : h % 12) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " ص" : " م");
+}
+
+// بدايات الخانات (بالدقايق من نص الليل) خلال ساعات الصحيان
+function slotsFor(step){
+  const wake = state.sleepEnd * 60;
+  const total = (((state.sleepStart - state.sleepEnd) + 24) % 24 || 24) * 60;
+  const out = [];
+  for (let t = 0; t < total; t += step) out.push((wake + t) % 1440);
   return out;
+}
+function awakeSlots(){ return slotsFor(state.step); }
+
+function stepName(n){
+  return n === 15 ? "ربع ساعة" : n === 30 ? "نص ساعة" : n === 60 ? "ساعة" : n === 120 ? "ساعتين" : n + " دقيقة";
 }
 
 function fillSelects(){
@@ -168,7 +219,7 @@ function renderTabs(mobile, today){
 
 function render(){
   const g = document.getElementById("grid");
-  const hours = awakeHours();
+  const hours = awakeSlots();
   const today = todayIndex();
   const mobile = mq.matches && !forcePrint;
   const day = mobile && view !== "week";
@@ -177,15 +228,18 @@ function render(){
   g.classList.toggle("day", day);
 
   const cols = day ? [view] : [0,1,2,3,4,5,6];
-  g.style.gridTemplateColumns = day ? "56px minmax(0,1fr)" : "minmax(40px,.7fr) repeat(7,minmax(0,1fr))";
-  g.style.gridTemplateRows = (day ? "" : "auto ") + "repeat(" + hours.length + ",minmax(0,1fr))";
+  const frac = state.step % 60 !== 0;
+  g.style.gridTemplateColumns = day ? (frac ? "68px" : "56px") + " minmax(0,1fr)" : (frac ? "minmax(54px,.9fr)" : "minmax(40px,.7fr)") + " repeat(7,minmax(0,1fr))";
+  const many = hours.length > 24;                   // لو الخانات كتير، الجدول بيسكرول جواه
+  g.style.gridTemplateRows = (day ? "" : "auto ") + "repeat(" + hours.length + (many ? ",minmax(30px,1fr))" : ",minmax(0,1fr))");
+  g.style.overflowY = many ? "auto" : "visible";
 
   let html = day ? "" : '<div class="h">الوقت</div>' + DAYS.map((d, i) => `<div class="h${i === today ? " today" : ""}">${d}</div>`).join("");
   hours.forEach((h, hi) => {
-    html += `<div class="t">${hourLabel(h)}</div>`;
+    html += `<div class="t">${slotLabel(h)}</div>`;
     cols.forEach(di => {
       const k = di + "-" + h;
-      html += `<div class="cell${di === today ? " today" : ""}${hi >= hours.length / 2 ? " low" : ""}"><div class="ce" contenteditable="plaintext-only" role="textbox" data-k="${k}" aria-label="${DAYS[di]} ${hourLabel(h)}"></div></div>`;
+      html += `<div class="cell${di === today ? " today" : ""}${hi >= hours.length / 2 ? " low" : ""}"><div class="ce" contenteditable="plaintext-only" role="textbox" data-k="${k}" aria-label="${DAYS[di]} ${slotLabel(h)}"></div></div>`;
     });
   });
   g.innerHTML = html;
@@ -247,9 +301,44 @@ document.getElementById("btnPrint").onclick = () => window.print();
 
 document.getElementById("btnClear").onclick = () => {
   if (!confirm("هتمسح الجدول كله والملاحظات.\nلو عايز تحتفظ بيه، اضغط إلغاء واعمل «حفظ صورة» الأول.\n\nتكمّل المسح؟")) return;
-  const s = { sleepStart: state.sleepStart, sleepEnd: state.sleepEnd };
-  state = Object.assign(fresh(), s); notesEl.value = ""; save(); render();
+  const s = { step: state.step, sleepStart: state.sleepStart, sleepEnd: state.sleepEnd };
+  state = Object.assign(fresh(), s); notesEl.value = ""; save(); refreshStepUI(); render();
 };
+
+// ---------- مقياس التقسيم ----------
+const STEPS = [15, 30, 60, 120];
+function refreshStepUI(){
+  document.getElementById("btnStep").textContent = "التقسيم: " + stepName(state.step);
+  const box = document.getElementById("stepOpts");
+  box.innerHTML = STEPS.map(n => `<button data-n="${n}" class="${n === state.step ? "on" : ""}">${stepName(n)}${n === 60 ? " (الأصل)" : ""}</button>`).join("");
+  box.querySelectorAll("button").forEach(b => { b.onclick = () => applyStep(+b.dataset.n); });
+  document.getElementById("stepCustom").value = STEPS.includes(state.step) ? "" : state.step;
+}
+
+function applyStep(n){
+  const err = document.getElementById("stepErr");
+  err.textContent = "";
+  if (!Number.isInteger(n) || n < 10 || n > 240){ err.textContent = "اكتب رقم من 10 لـ 240 دقيقة."; return; }
+  if (n === state.step){ document.getElementById("stepDlg").close(); return; }
+  const now = new Set(awakeSlots());
+  const next = new Set(slotsFor(n));
+  let hidden = 0;
+  for (const k in state.cells){
+    const m = +k.split("-")[1];
+    if (now.has(m) && !next.has(m)) hidden++;
+  }
+  if (hidden && !confirm("فيه " + hidden + " خانة مكتوبة مش هتظهر مع التقسيم الجديد.\nمش هتتمسح، وهترجع تظهر لو رجعت للتقسيم القديم.\n\nتكمّل؟")) return;
+  state.step = n; save(); refreshStepUI(); render();
+  document.getElementById("stepDlg").close();
+}
+
+document.getElementById("btnStep").onclick = () => { document.getElementById("stepErr").textContent = ""; refreshStepUI(); document.getElementById("stepDlg").showModal(); };
+document.getElementById("closeStep").onclick = () => document.getElementById("stepDlg").close();
+document.getElementById("stepApply").onclick = () => {
+  const v = document.getElementById("stepCustom").value;
+  applyStep(v === "" ? NaN : Number(v));
+};
+document.getElementById("stepCustom").onkeydown = e => { if (e.key === "Enter") document.getElementById("stepApply").click(); };
 
 // ---------- حفظ صورة للجدول ----------
 let toastTimer;
@@ -281,8 +370,8 @@ function wrapText(ctx, text, maxW){
 
 function buildImage(){
   const FONT = "Tahoma, 'Segoe UI', Arial, sans-serif";
-  const hours = awakeHours();
-  const M = 24, timeW = 110, colW = 200, hdrH = 60, titleH = 84, lh = 30, pad = 12, minRow = 64, S = 2;
+  const hours = awakeSlots();
+  const M = 24, timeW = 120, colW = 200, hdrH = 60, titleH = 84, lh = 30, pad = 12, minRow = state.step >= 60 ? 64 : 48, S = 2;
   const W = M * 2 + timeW + 7 * colW;
 
   const probe = document.createElement("canvas").getContext("2d");
@@ -321,7 +410,7 @@ function buildImage(){
   rows.forEach(r => {
     ctx.fillStyle = HEAD; ctx.fillRect(R - timeW, y, timeW, r.rowH);
     ctx.fillStyle = "#4b5d56"; ctx.font = "20px " + FONT;
-    ctx.fillText(hourLabel(r.h), R - timeW / 2, y + r.rowH / 2);
+    ctx.fillText(slotLabel(r.h), R - timeW / 2, y + r.rowH / 2);
     ctx.font = "22px " + FONT;
     r.cells.forEach((lines, di) => {
       if (!lines.length) return;
@@ -384,7 +473,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !document.activeElement.classList.contains("ce")) render();
 });
 
-load(); fillSelects(); render(); notesEl.value = state.notes || "";
+load(); fillSelects(); refreshStepUI(); render(); notesEl.value = state.notes || "";
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
