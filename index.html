@@ -32,7 +32,17 @@ select,button{font:inherit;padding:3px 8px;border:1px solid var(--line);border-r
 button{cursor:pointer}
 button:focus-visible,select:focus-visible,textarea:focus-visible,.ce:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .spacer{flex:1}
-#btnNotes{font-size:1.25em;padding:7px 20px;font-weight:700}
+.bar .sleep{display:flex;gap:10px;align-items:center}
+.bar .btns{display:flex;gap:6px;margin-inline-start:auto}
+.bar select{height:34px;padding:0 6px}
+.bar button{height:34px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+#btnNotes{font-size:1.15em;font-weight:700;padding:0 24px}
+body.mobile .bar{display:grid;gap:8px;padding:8px;font-size:14px}
+body.mobile .sleep{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+body.mobile .sleep label{display:flex;gap:6px;align-items:center}
+body.mobile .sleep select{flex:1;min-width:0}
+body.mobile .btns{display:grid;grid-template-columns:1.5fr 1.2fr 1fr 1fr;gap:6px;margin:0}
+body.mobile .bar select,body.mobile .bar button{height:42px;padding:0 4px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);
   padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:50}
 #toast.on{opacity:1}
@@ -75,13 +85,16 @@ textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:8px;b
 
 <div class="bar">
   <b>جدولي الأسبوعي</b>
-  <label>نوم <select id="sleepStart"></select></label>
-  <label>صحيان <select id="sleepEnd"></select></label>
-  <span class="spacer"></span>
-  <button id="btnNotes">ملاحظات</button>
-  <button id="btnImage">حفظ صورة</button>
-  <button id="btnPrint">طباعة</button>
-  <button id="btnClear">مسح الكل</button>
+  <div class="sleep">
+    <label>نوم <select id="sleepStart"></select></label>
+    <label>صحيان <select id="sleepEnd"></select></label>
+  </div>
+  <div class="btns">
+    <button id="btnNotes">ملاحظات</button>
+    <button id="btnImage">حفظ صورة</button>
+    <button id="btnPrint">طباعة</button>
+    <button id="btnClear">مسح الكل</button>
+  </div>
 </div>
 
 <div id="tabs"></div>
